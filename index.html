@@ -211,12 +211,18 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 5px;
   }
+  .mode-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 10px;
+  }
   .seg {
     background: var(--surface);
     color: var(--muted);
     border: 1px solid var(--border);
     border-radius: 7px;
-    padding: 5px 6px;
+    padding: 5px 8px;
     font-size: 11.5px;
     cursor: pointer;
     font-family: var(--mono);
@@ -438,9 +444,16 @@
       <div class="group-title">Harmonic Voicing Mixer (Just Intonation · Locked to f₀)</div>
       <div class="mixer-legend">
         <span><strong class="dot-lvl">●</strong> Level</span>
-        <span><strong class="dot-var">●</strong> Variance (pan + swell + micro-drift)</span>
+        <span><strong class="dot-var">●</strong> Variance</span>
         <button class="mini-btn" id="resetHarm" type="button">Reset</button>
       </div>
+    </div>
+    <div class="mode-row" id="modeSelect">
+      <button class="seg active" data-mode="minor" type="button">Minor</button>
+      <button class="seg" data-mode="dorian" type="button">Dorian</button>
+      <button class="seg" data-mode="phrygian" type="button">Phrygian</button>
+      <button class="seg" data-mode="quartal" type="button">Open / 4ths</button>
+      <button class="seg" data-mode="major" type="button">Major (Overtone)</button>
     </div>
     <div class="harm-grid" id="harmGrid"></div>
   </section>
@@ -481,16 +494,70 @@
 </main>
 
 <script>
-// 8 just-intonation harmonics with independent Level & Variance controls
+// 5 just-intonation modal voicings (8 ascending slots locked to f0)
+const MODES = {
+  minor: [
+    { label: "1× Root",   ratio: 1.0 },
+    { label: "2× Octave", ratio: 2.0 },
+    { label: "3× Fifth",  ratio: 3.0 },
+    { label: "Min 7th",   ratio: 32 / 9 },
+    { label: "Maj 9th",   ratio: 4.5 },
+    { label: "Min 3rd",   ratio: 24 / 5 },
+    { label: "11th",      ratio: 16 / 3 },
+    { label: "Hi 5th",    ratio: 6.0 },
+  ],
+  dorian: [
+    { label: "1× Root",   ratio: 1.0 },
+    { label: "2× Octave", ratio: 2.0 },
+    { label: "3× Fifth",  ratio: 3.0 },
+    { label: "Dor 6th",   ratio: 10 / 3 },
+    { label: "Maj 9th",   ratio: 4.5 },
+    { label: "Min 3rd",   ratio: 24 / 5 },
+    { label: "Hi 5th",    ratio: 6.0 },
+    { label: "Hi Min 7",  ratio: 64 / 9 },
+  ],
+  phrygian: [
+    { label: "1× Root",   ratio: 1.0 },
+    { label: "2× Octave", ratio: 2.0 },
+    { label: "3× Fifth",  ratio: 3.0 },
+    { label: "Min 6th",   ratio: 16 / 5 },
+    { label: "Phryg b9",  ratio: 64 / 15 },
+    { label: "Min 3rd",   ratio: 24 / 5 },
+    { label: "11th",      ratio: 16 / 3 },
+    { label: "Hi 5th",    ratio: 6.0 },
+  ],
+  quartal: [
+    { label: "1× Root",   ratio: 1.0 },
+    { label: "2× Octave", ratio: 2.0 },
+    { label: "Fourth",    ratio: 8 / 3 },
+    { label: "Fifth",     ratio: 3.0 },
+    { label: "2-Octave",  ratio: 4.0 },
+    { label: "Ninth",     ratio: 4.5 },
+    { label: "11th",      ratio: 16 / 3 },
+    { label: "Hi 5th",    ratio: 6.0 },
+  ],
+  major: [
+    { label: "1× Root",   ratio: 1.0 },
+    { label: "2× Octave", ratio: 2.0 },
+    { label: "3× Fifth",  ratio: 3.0 },
+    { label: "Maj 9th",   ratio: 4.5 },
+    { label: "Maj 3rd",   ratio: 5.0 },
+    { label: "Hi 5th",    ratio: 6.0 },
+    { label: "Harm 7th",  ratio: 7.0 },
+    { label: "Hi 9th",    ratio: 9.0 },
+  ],
+};
+
+// 8 harmonic channel slots (ratios + labels come from active mode)
 const HARMONIC_DEFS = [
-  { id: "h1",  label: "1× Root",     ratio: 1.0, type: "triangle", baseGain: 0.34, defLevel: 0.72, defVar: 0.14, panHz: 0.0231, swellHz: 0.0371, pitchHz: 0.0151, maxPitch: 0.25, revSend: 0.30, dlySend: 0.00 },
-  { id: "h2",  label: "2× Octave",   ratio: 2.0, type: "triangle", baseGain: 0.28, defLevel: 0.56, defVar: 0.24, panHz: 0.0319, swellHz: 0.0443, pitchHz: 0.0193, maxPitch: 0.38, revSend: 0.45, dlySend: 0.15 },
-  { id: "h3",  label: "3× Fifth",    ratio: 3.0, type: "sine",     baseGain: 0.24, defLevel: 0.48, defVar: 0.42, panHz: 0.0517, swellHz: 0.0311, pitchHz: 0.0233, maxPitch: 0.55, revSend: 0.72, dlySend: 0.45 },
-  { id: "h45", label: "4.5× Maj 9",  ratio: 4.5, type: "sine",     baseGain: 0.20, defLevel: 0.42, defVar: 0.62, panHz: 0.0361, swellHz: 0.0247, pitchHz: 0.0179, maxPitch: 0.75, revSend: 0.88, dlySend: 0.65 },
-  { id: "h5",  label: "5× Maj 3",    ratio: 5.0, type: "sine",     baseGain: 0.17, defLevel: 0.34, defVar: 0.68, panHz: 0.0273, swellHz: 0.0193, pitchHz: 0.0141, maxPitch: 0.70, revSend: 0.92, dlySend: 0.72 },
-  { id: "h6",  label: "6× Hi 5th",   ratio: 6.0, type: "sine",     baseGain: 0.15, defLevel: 0.30, defVar: 0.74, panHz: 0.0439, swellHz: 0.0283, pitchHz: 0.0211, maxPitch: 0.90, revSend: 0.95, dlySend: 0.80 },
-  { id: "h7",  label: "7× Harm 7",   ratio: 7.0, type: "sine",     baseGain: 0.12, defLevel: 0.22, defVar: 0.82, panHz: 0.0219, swellHz: 0.0157, pitchHz: 0.0113, maxPitch: 1.05, revSend: 1.00, dlySend: 0.85 },
-  { id: "h9",  label: "9× Hi 9th",   ratio: 9.0, type: "sine",     baseGain: 0.10, defLevel: 0.18, defVar: 0.86, panHz: 0.0317, swellHz: 0.0173, pitchHz: 0.0131, maxPitch: 1.20, revSend: 1.00, dlySend: 0.90 },
+  { id: "h0", type: "triangle", baseGain: 0.34, defLevel: 0.72, defVar: 0.14, panHz: 0.0231, swellHz: 0.0371, pitchHz: 0.0151, maxPitch: 0.25, revSend: 0.30, dlySend: 0.00 },
+  { id: "h1", type: "triangle", baseGain: 0.28, defLevel: 0.54, defVar: 0.24, panHz: 0.0319, swellHz: 0.0443, pitchHz: 0.0193, maxPitch: 0.38, revSend: 0.45, dlySend: 0.15 },
+  { id: "h2", type: "sine",     baseGain: 0.24, defLevel: 0.48, defVar: 0.42, panHz: 0.0517, swellHz: 0.0311, pitchHz: 0.0233, maxPitch: 0.55, revSend: 0.72, dlySend: 0.45 },
+  { id: "h3", type: "sine",     baseGain: 0.20, defLevel: 0.42, defVar: 0.58, panHz: 0.0361, swellHz: 0.0247, pitchHz: 0.0179, maxPitch: 0.65, revSend: 0.85, dlySend: 0.60 },
+  { id: "h4", type: "sine",     baseGain: 0.18, defLevel: 0.36, defVar: 0.66, panHz: 0.0273, swellHz: 0.0193, pitchHz: 0.0141, maxPitch: 0.70, revSend: 0.90, dlySend: 0.70 },
+  { id: "h5", type: "sine",     baseGain: 0.16, defLevel: 0.36, defVar: 0.72, panHz: 0.0439, swellHz: 0.0283, pitchHz: 0.0211, maxPitch: 0.85, revSend: 0.95, dlySend: 0.78 },
+  { id: "h6", type: "sine",     baseGain: 0.13, defLevel: 0.26, defVar: 0.80, panHz: 0.0219, swellHz: 0.0157, pitchHz: 0.0113, maxPitch: 0.95, revSend: 1.00, dlySend: 0.85 },
+  { id: "h7", type: "sine",     baseGain: 0.11, defLevel: 0.20, defVar: 0.86, panHz: 0.0317, swellHz: 0.0173, pitchHz: 0.0131, maxPitch: 1.10, revSend: 1.00, dlySend: 0.90 },
 ];
 
 const PRESETS = {
@@ -504,6 +571,7 @@ const PRESETS = {
 const el = id => document.getElementById(id);
 const state = {
   ...PRESETS.downshift,
+  mode: "minor",
   master: 0.58,
   running: false,
   timerEnd: 0,
@@ -514,6 +582,10 @@ const state = {
   harmonics: Object.fromEntries(HARMONIC_DEFS.map(h => [h.id, { level: h.defLevel, variance: h.defVar }])),
 };
 
+function modeSlot(idx) {
+  return MODES[state.mode][idx];
+}
+
 let ctx = null;
 let nodes = null;
 let bedBuffers = {};
@@ -522,14 +594,15 @@ let bedBuffers = {};
 function buildHarmonicUI() {
   const grid = el("harmGrid");
   grid.innerHTML = "";
-  HARMONIC_DEFS.forEach(h => {
+  HARMONIC_DEFS.forEach((h, idx) => {
     const hs = state.harmonics[h.id];
+    const ms = modeSlot(idx);
     const card = document.createElement("div");
     card.className = "h-strip";
     card.innerHTML = `
       <div class="h-top">
-        <span class="h-name">${h.label}</span>
-        <span class="h-hz" id="hz_${h.id}">${Math.round(state.carrier * h.ratio)} Hz</span>
+        <span class="h-name" id="nm_${h.id}">${ms.label}</span>
+        <span class="h-hz" id="hz_${h.id}">${Math.round(state.carrier * ms.ratio)} Hz</span>
       </div>
       <div class="h-row">
         <div class="h-lbl"><span>Lvl</span><span id="vl_${h.id}">${Math.round(hs.level * 100)}%</span></div>
@@ -556,9 +629,11 @@ function buildHarmonicUI() {
 }
 
 function syncHarmonicUI() {
-  HARMONIC_DEFS.forEach(h => {
+  HARMONIC_DEFS.forEach((h, idx) => {
     const hs = state.harmonics[h.id];
-    el(`hz_${h.id}`).textContent = `${Math.round(state.carrier * h.ratio)} Hz`;
+    const ms = modeSlot(idx);
+    el(`nm_${h.id}`).textContent = ms.label;
+    el(`hz_${h.id}`).textContent = `${Math.round(state.carrier * ms.ratio)} Hz`;
     el(`sl_${h.id}`).value = hs.level;
     el(`vl_${h.id}`).textContent = `${Math.round(hs.level * 100)}%`;
     el(`sv_${h.id}`).value = hs.variance;
@@ -665,9 +740,12 @@ function updateReadouts() {
   el("valBed").textContent = `${Math.round(state.bed * 100)}%`;
   el("valMaster").textContent = `${Math.round(state.master * 100)}%`;
 
-  HARMONIC_DEFS.forEach(h => {
+  HARMONIC_DEFS.forEach((h, idx) => {
+    const ms = modeSlot(idx);
+    const nmEl = el(`nm_${h.id}`);
     const hzEl = el(`hz_${h.id}`);
-    if (hzEl) hzEl.textContent = `${Math.round(state.carrier * h.ratio)} Hz`;
+    if (nmEl) nmEl.textContent = ms.label;
+    if (hzEl) hzEl.textContent = `${Math.round(state.carrier * ms.ratio)} Hz`;
   });
 }
 
@@ -855,13 +933,14 @@ function applyParams(tau = 0.08) {
   nodes.harmGainL.gain.setTargetAtTime(state.harmBeat * 0.16 * toneActive, now, tau);
   nodes.harmGainR.gain.setTargetAtTime(state.harmBeat * 0.16 * toneActive, now, tau);
 
-  // Per-harmonic Level & Variance
-  nodes.harmonicVoices.forEach(v => {
+  // Per-harmonic Level & Variance (ratios come from active mode)
+  nodes.harmonicVoices.forEach((v, idx) => {
     const hs = state.harmonics[v.def.id];
+    const ms = modeSlot(idx);
     const lvl = hs.level * v.def.baseGain;
     const vr = hs.variance;
 
-    v.osc.frequency.setTargetAtTime(state.carrier * v.def.ratio, now, tau);
+    v.osc.frequency.setTargetAtTime(state.carrier * ms.ratio, now, tau);
     v.lvlGain.gain.setTargetAtTime(lvl, now, tau);
 
     // At variance=0 -> steady gain=1.0, pan=0, zero pitch wander.
@@ -958,6 +1037,17 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     setRunning(!state.running);
   }
+});
+
+// Modal voicing selector (smoothly glides intervals without resetting per-harmonic mix)
+document.querySelectorAll("#modeSelect .seg").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#modeSelect .seg").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.mode = btn.dataset.mode;
+    updateReadouts();
+    applyParams(0.28);
+  });
 });
 
 // Reset harmonics button
