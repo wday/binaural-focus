@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Binaural Focus — Harmonic Drone &amp; Stereo Beat Generator</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --surface: #121722;
+    --surface-2: #182030;
+    --border: #252f42;
+    --text: #e4eaf5;
+    --muted: #93a1bc;
+    --dim: #667591;
+    --accent: #5cd3dc;
+    --accent-bg: rgba(92, 211, 220, 0.11);
+    --warm: #e6a95c;
+    --warm-bg: rgba(230, 169, 92, 0.12);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 50% 0%, #141c2c 0%, var(--bg) 62%);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14.5px;
+    line-height: 1.55;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+  .panel {
+    width: 100%;
+    max-width: 760px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 26px 28px 24px;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.45);
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    letter-spacing: -0.015em;
+  }
+  .sub {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .play-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .play-btn {
+    background: var(--accent-bg);
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    border-radius: 999px;
+    padding: 9px 22px;
+    font-size: 14px;
+    font-weight: 620;
+    cursor: pointer;
+    font-family: var(--sans);
+    transition: background 0.15s;
+    min-width: 112px;
+  }
+  .play-btn:hover { background: rgba(92, 211, 220, 0.2); }
+  .play-btn.running {
+    background: var(--warm-bg);
+    color: var(--warm);
+    border-color: color-mix(in srgb, var(--warm) 55%, transparent);
+  }
+  .mini-btn {
+    background: var(--surface-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 11px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: var(--mono);
+  }
+  .mini-btn:hover { color: var(--text); border-color: var(--dim); }
+
+  /* Subtle phase canvas */
+  .viz-wrap {
+    position: relative;
+    height: 64px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: #0a0d13;
+    overflow: hidden;
+    margin-bottom: 18px;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .viz-readout {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 14px;
+    pointer-events: none;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .viz-readout strong { color: var(--text); font-weight: 600; }
+
+  /* Presets */
+  .presets {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  @media (max-width: 640px) {
+    .presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .preset {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 10px;
+    text-align: left;
+    cursor: pointer;
+    color: var(--text);
+    font-family: var(--sans);
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .preset:hover { border-color: var(--dim); }
+  .preset.active {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+  .preset .p-name {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 620;
+    margin-bottom: 2px;
+  }
+  .preset .p-hz {
+    display: block;
+    font-family: var(--mono);
+    font-size: 10.8px;
+    color: var(--muted);
+  }
+
+  /* Controls grid */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 18px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 620px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+  .group {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .group-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--dim);
+  }
+  .ctrl {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ctrl-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.8px;
+    color: var(--muted);
+  }
+  .ctrl-head span:last-child {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .seg-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .seg {
+    background: var(--surface);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 6px;
+    font-size: 11.5px;
+    cursor: pointer;
+    font-family: var(--mono);
+  }
+  .seg.active {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+
+  /* Bottom bar */
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .sel-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+  select {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+  .ramp-status {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--warm);
+    min-width: 72px;
+  }
+  .caveat {
+    margin-top: 13px;
+    font-size: 12px;
+    color: var(--dim);
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<main class="panel">
+  <div class="head">
+    <div>
+      <h1>Binaural Focus · Harmonic Drone</h1>
+      <p class="sub">Just-intonation drone camouflage + strict L/R stereo beat + optional carrier-notched surf · Headphones required</p>
+    </div>
+    <div class="play-row">
+      <button class="mini-btn" id="lrTest" type="button" title="Verify stereo separation (Left then Right)">L/R Check</button>
+      <button class="play-btn" id="playBtn" type="button">Start</button>
+    </div>
+  </div>
+
+  <div class="viz-wrap">
+    <canvas id="viz" width="704" height="64"></canvas>
+    <div class="viz-readout">
+      <span id="leftReadout">L: <strong>60.0 Hz</strong></span>
+      <span id="beatReadout">Δ <strong>8.0 Hz</strong> · Alpha / Theta</span>
+      <span id="rightReadout">R: <strong>68.0 Hz</strong></span>
+    </div>
+  </div>
+
+  <div class="presets" id="presets">
+    <button class="preset active" data-preset="downshift" type="button">
+      <span class="p-name">Downshift</span>
+      <span class="p-hz">8 Hz @ 64 Hz</span>
+    </button>
+    <button class="preset" data-preset="alpha" type="button">
+      <span class="p-name">Calm Flow</span>
+      <span class="p-hz">10 Hz @ 96 Hz</span>
+    </button>
+    <button class="preset" data-preset="lowbeta" type="button">
+      <span class="p-name">Deep Focus</span>
+      <span class="p-hz">14 Hz @ 128 Hz</span>
+    </button>
+    <button class="preset" data-preset="midbeta" type="button">
+      <span class="p-name">Active Work</span>
+      <span class="p-hz">18 Hz @ 160 Hz</span>
+    </button>
+    <button class="preset" data-preset="droneonly" type="button">
+      <span class="p-name">Drone Only</span>
+      <span class="p-hz">0 Hz · A/B Mask</span>
+    </button>
+  </div>
+
+  <div class="grid">
+    <section class="group">
+      <div class="group-title">Binaural Pair (Strict L / R)</div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Beat Difference (Δf)</span><span id="valBeat">8.0 Hz</span></div>
+        <input id="beatHz" type="range" min="0" max="42" step="0.5" value="8" />
+      </div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Fundamental Carrier (f₀)</span><span id="valCarrier">64 Hz</span></div>
+        <input id="carrierHz" type="range" min="48" max="360" step="2" value="64" />
+      </div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Fundamental Beat Level</span><span id="valTone">34%</span></div>
+        <input id="toneVol" type="range" min="0" max="0.7" step="0.01" value="0.34" />
+      </div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>2× Octave Beat Assist</span><span id="valHarmBeat">20%</span></div>
+        <input id="harmBeatVol" type="range" min="0" max="0.5" step="0.01" value="0.20" />
+      </div>
+    </section>
+
+    <section class="group">
+      <div class="group-title">Harmonic Drone &amp; Zero-Hiss Masking</div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Harmonic Drone Bed (1 : 2 : 3 : 4.5)</span><span id="valDrone">58%</span></div>
+        <input id="droneVol" type="range" min="0" max="1.0" step="0.01" value="0.58" />
+      </div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Drone Warmth Cutoff</span><span id="valCutoff">420 Hz</span></div>
+        <input id="cutoffHz" type="range" min="140" max="1800" step="10" value="420" />
+      </div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Upper Interval Stereo Drift</span><span id="valDrift">48%</span></div>
+        <input id="driftVol" type="range" min="0" max="1.0" step="0.01" value="0.48" />
+      </div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Diffuse Cloud Reverb (8s)</span><span id="valReverb">54%</span></div>
+        <input id="reverbVol" type="range" min="0" max="1.0" step="0.01" value="0.54" />
+      </div>
+
+      <div class="seg-row" id="bedTypes">
+        <button class="seg" data-bed="off" type="button">No Noise</button>
+        <button class="seg active" data-bed="surf" type="button">Surf</button>
+        <button class="seg" data-bed="brown" type="button">Brown</button>
+        <button class="seg" data-bed="pink" type="button">Pink</button>
+      </div>
+
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Ambient Bed Level (Notched @ f₀)</span><span id="valBed">26%</span></div>
+        <input id="bedVol" type="range" min="0" max="0.9" step="0.01" value="0.26" />
+      </div>
+    </section>
+  </div>
+
+  <div class="foot">
+    <div class="ctrl" style="flex:1; min-width:150px;">
+      <div class="ctrl-head"><span>Master Volume</span><span id="valMaster">58%</span></div>
+      <input id="masterVol" type="range" min="0" max="1.0" step="0.01" value="0.58" />
+    </div>
+
+    <div class="sel-group">
+      <label for="rampSel">Ramp:</label>
+      <select id="rampSel">
+        <option value="off" selected>Hold Δf</option>
+        <option value="14:900">→ 14 Hz (15m)</option>
+        <option value="14:1500">→ 14 Hz (25m)</option>
+        <option value="18:1800">→ 18 Hz (30m)</option>
+      </select>
+      <span class="ramp-status" id="rampStatus"></span>
+    </div>
+
+    <div class="sel-group">
+      <label for="timerSel">Fade-Out:</label>
+      <select id="timerSel">
+        <option value="0" selected>Continuous</option>
+        <option value="1500">25m</option>
+        <option value="2700">45m</option>
+        <option value="3600">60m</option>
+        <option value="5400">90m</option>
+      </select>
+      <span id="timerLeft" style="min-width:42px; text-align:right; color:var(--dim);">—</span>
+    </div>
+  </div>
+
+  <p class="caveat">
+    <strong>Space</strong> to smoothly start/fade-pause. At <strong>64 Hz</strong>, the <strong>2× Octave Beat Assist</strong> softly mirrors the same Δf at 128 Hz so headphones carry a warm, clear beat without needing loud sub volume. The harmonic drone locks to just-intonation intervals (octave, fifth, ninth) above f₀, and the Surf/Noise bed is gently notched at f₀ to protect beat clarity.
+  </p>
+</main>
+
+<script>
+const PRESETS = {
+  downshift: { beat: 8.0,  carrier: 64,  tone: 0.34, harmBeat: 0.20, drone: 0.58, cutoff: 420,  drift: 0.48, reverb: 0.54, bedType: "surf",  bed: 0.26 },
+  alpha:     { beat: 10.0, carrier: 96,  tone: 0.28, harmBeat: 0.16, drone: 0.54, cutoff: 520,  drift: 0.44, reverb: 0.50, bedType: "surf",  bed: 0.28 },
+  lowbeta:   { beat: 14.0, carrier: 128, tone: 0.24, harmBeat: 0.12, drone: 0.46, cutoff: 640,  drift: 0.34, reverb: 0.36, bedType: "brown", bed: 0.34 },
+  midbeta:   { beat: 18.0, carrier: 160, tone: 0.22, harmBeat: 0.10, drone: 0.40, cutoff: 760,  drift: 0.28, reverb: 0.26, bedType: "pink",  bed: 0.32 },
+  droneonly: { beat: 0.0,  carrier: 64,  tone: 0.00, harmBeat: 0.00, drone: 0.62, cutoff: 440,  drift: 0.52, reverb: 0.62, bedType: "surf",  bed: 0.30 },
+};
+
+const el = id => document.getElementById(id);
+const state = {
+  ...PRESETS.downshift,
+  master: 0.58,
+  running: false,
+  timerEnd: 0,
+  rampStart: 0,
+  rampDur: 0,
+  rampFromBeat: 8.0,
+  rampToBeat: 8.0,
+};
+
+let ctx = null;
+let nodes = null;
+let bedBuffers = {};
+
+function makeNoiseBuffer(audioCtx, kind) {
+  const sr = audioCtx.sampleRate;
+  const len = sr * 14;
+  const buf = audioCtx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const out = buf.getChannelData(ch);
+    if (kind === "brown" || kind === "surf") {
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        last = (last + 0.018 * w) / 1.018;
+        out[i] = last * 3.2;
+      }
+    } else {
+      // Paul Kellet 7-pole pink noise
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.055;
+        b6 = w * 0.115926;
+      }
+    }
+    // Seamless 0.3s loop crossfade
+    const xf = Math.floor(sr * 0.3);
+    for (let i = 0; i < xf; i++) {
+      const a = i / xf;
+      out[len - xf + i] = out[len - xf + i] * (1 - a) + out[i] * a;
+    }
+  }
+  return buf;
+}
+
+function bandLabel(hz) {
+  if (hz <= 0.1) return "Off (Drone Only)";
+  if (hz < 4) return "Delta";
+  if (hz < 7.5) return "Theta";
+  if (hz <= 8.5) return "Alpha / Theta";
+  if (hz < 13) return "Alpha";
+  if (hz < 16) return "Low Beta";
+  if (hz < 25) return "Mid Beta";
+  if (hz < 32) return "High Beta";
+  return "Gamma";
+}
+
+function updateReadouts() {
+  const fL = Math.max(24, state.carrier - state.beat * 0.5);
+  const fR = state.carrier + state.beat * 0.5;
+  el("leftReadout").innerHTML = `L: <strong>${fL.toFixed(1)} Hz</strong>`;
+  el("rightReadout").innerHTML = `R: <strong>${fR.toFixed(1)} Hz</strong>`;
+  el("beatReadout").innerHTML = `Δ <strong>${state.beat.toFixed(1)} Hz</strong> · ${bandLabel(state.beat)}`;
+
+  el("valBeat").textContent = `${state.beat.toFixed(1)} Hz`;
+  el("valCarrier").textContent = `${Math.round(state.carrier)} Hz`;
+  el("valTone").textContent = `${Math.round(state.tone * 100)}%`;
+  el("valHarmBeat").textContent = `${Math.round(state.harmBeat * 100)}%`;
+  el("valDrone").textContent = `${Math.round(state.drone * 100)}%`;
+  el("valCutoff").textContent = `${Math.round(state.cutoff)} Hz`;
+  el("valDrift").textContent = `${Math.round(state.drift * 100)}%`;
+  el("valReverb").textContent = `${Math.round(state.reverb * 100)}%`;
+  el("valBed").textContent = `${Math.round(state.bed * 100)}%`;
+  el("valMaster").textContent = `${Math.round(state.master * 100)}%`;
+}
+
+// Synthesize a long-tail (~8s), strictly non-metallic, decorrelated stereo cloud IR
+// Uses Gaussian noise (zero periodic comb modes), 110ms bloom fade-in (no slap),
+// and time-varying air-absorption lowpass darkening along the tail.
+function makeDiffuseReverbIR(audioCtx, durationSec = 8.0) {
+  const sr = audioCtx.sampleRate;
+  const len = Math.floor(sr * durationSec);
+  const buf = audioCtx.createBuffer(2, len, sr);
+  const bloomSamples = Math.floor(sr * 0.11);
+
+  for (let ch = 0; ch < 2; ch++) {
+    const out = buf.getChannelData(ch);
+    let lp1 = 0.0;
+    let lp2 = 0.0;
+    let hp = 0.0;
+    let prevIn = 0.0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const u = i / len;
+
+      // Box-Muller Gaussian white noise (smoother density than uniform)
+      const r1 = Math.max(1e-7, Math.random());
+      const r2 = Math.random();
+      const gauss = Math.sqrt(-2.0 * Math.log(r1)) * Math.cos(6.2831853 * r2);
+
+      // Gentle 110ms bloom attack + dual-stage long exponential decay
+      const attack = i < bloomSamples ? Math.sin((i / bloomSamples) * Math.PI * 0.5) : 1.0;
+      const decay = 0.65 * Math.exp(-t / 2.2) + 0.35 * Math.exp(-t / 4.2);
+      const endFade = u > 0.88 ? (1.0 - (u - 0.88) / 0.12) : 1.0;
+
+      // Progressive air-absorption lowpass: starts warm (~2800 Hz), darkens smoothly to ~380 Hz in tail
+      const fc = 380.0 + 2420.0 * Math.exp(-t / 1.8);
+      const alpha = Math.min(0.95, (2.0 * Math.PI * fc) / (2.0 * Math.PI * fc + sr));
+      lp1 += alpha * (gauss - lp1);
+      lp2 += alpha * (lp1 - lp2);
+
+      // Gentle DC/sub-mud highpass (~55 Hz) so reverb tail never muddies 64 Hz binaural core
+      const hpA = 0.992;
+      hp = hpA * (hp + lp2 - prevIn);
+      prevIn = lp2;
+
+      out[i] = hp * attack * decay * endFade * 0.42;
+    }
+  }
+  return buf;
+}
+
+function initAudio() {
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  bedBuffers.brown = makeNoiseBuffer(ctx, "brown");
+  bedBuffers.surf = bedBuffers.brown;
+  bedBuffers.pink = makeNoiseBuffer(ctx, "pink");
+
+  const master = ctx.createGain();
+  master.gain.value = 0.0001;
+
+  // Soft output safety limiter / warmth shelf
+  const masterLPF = ctx.createBiquadFilter();
+  masterLPF.type = "lowpass";
+  masterLPF.frequency.value = 3200;
+  master.connect(masterLPF);
+  masterLPF.connect(ctx.destination);
+
+  // --- 1. Strict L/R Binaural Pair (Fundamental + optional 2x Octave Assist) ---
+  const merger = ctx.createChannelMerger(2);
+
+  const oscL = ctx.createOscillator();
+  const oscR = ctx.createOscillator();
+  oscL.type = "sine";
+  oscR.type = "sine";
+  const fundGainL = ctx.createGain();
+  const fundGainR = ctx.createGain();
+  oscL.connect(fundGainL);
+  oscR.connect(fundGainR);
+  fundGainL.connect(merger, 0, 0);
+  fundGainR.connect(merger, 0, 1);
+
+  const osc2L = ctx.createOscillator();
+  const osc2R = ctx.createOscillator();
+  osc2L.type = "sine";
+  osc2R.type = "sine";
+  const harmGainL = ctx.createGain();
+  const harmGainR = ctx.createGain();
+  osc2L.connect(harmGainL);
+  osc2R.connect(harmGainR);
+  harmGainL.connect(merger, 0, 0);
+  harmGainR.connect(merger, 0, 1);
+
+  merger.connect(master);
+
+  // --- 2. Just-Intonation Warm Harmonic Drone Camouflage (locked to f0) ---
+  // Ratios: 1.0 (warm root triangle), 2.0 (octave), 3.0 (fifth above octave), 4.5 (major 9th), 6.0 (high fifth)
+  // Slight stereo detuning (+/- 0.15..0.35 Hz) gives living cello/organ warmth with zero harshness
+  const droneSpecs = [
+    { ratio: 1.0, detuneHz: -0.14, pan: -0.35, gain: 0.30, type: "triangle", lfoHz: 0.041 },
+    { ratio: 1.0, detuneHz:  0.16, pan:  0.35, gain: 0.30, type: "triangle", lfoHz: 0.037 },
+    { ratio: 2.0, detuneHz: -0.22, pan: -0.55, gain: 0.24, type: "triangle", lfoHz: 0.053 },
+    { ratio: 2.0, detuneHz:  0.25, pan:  0.55, gain: 0.24, type: "sine",     lfoHz: 0.048 },
+    { ratio: 3.0, detuneHz: -0.28, pan: -0.45, gain: 0.16, type: "sine",     lfoHz: 0.062 },
+    { ratio: 3.0, detuneHz:  0.31, pan:  0.45, gain: 0.16, type: "triangle", lfoHz: 0.057 },
+    { ratio: 4.5, detuneHz:  0.19, pan:  0.22, gain: 0.09, type: "sine",     lfoHz: 0.031 },
+    { ratio: 6.0, detuneHz: -0.24, pan: -0.22, gain: 0.05, type: "sine",     lfoHz: 0.029 },
+  ];
+
+  const droneBus = ctx.createGain();
+  const droneLPF = ctx.createBiquadFilter();
+  droneLPF.type = "lowpass";
+  droneLPF.Q.value = 0.85;
+  const droneLPF2 = ctx.createBiquadFilter();
+  droneLPF2.type = "lowpass";
+  droneLPF2.Q.value = 0.65;
+
+  // Slow organic timbre drift on drone filter
+  const droneFilterLFO = ctx.createOscillator();
+  droneFilterLFO.type = "sine";
+  droneFilterLFO.frequency.value = 0.033;
+  const droneFilterMod = ctx.createGain();
+  droneFilterMod.gain.value = 75;
+  droneFilterLFO.connect(droneFilterMod);
+  droneFilterMod.connect(droneLPF.frequency);
+
+  droneBus.connect(droneLPF);
+  droneLPF.connect(droneLPF2);
+  droneLPF2.connect(master);
+
+  const droneVoices = droneSpecs.map(sp => {
+    const o = ctx.createOscillator();
+    o.type = sp.type;
+    const g = ctx.createGain();
+    g.gain.value = sp.gain;
+    const breath = ctx.createGain();
+    breath.gain.value = 0.85;
+    const lfo = ctx.createOscillator();
+    lfo.type = "sine";
+    lfo.frequency.value = sp.lfoHz;
+    const lfoD = ctx.createGain();
+    lfoD.gain.value = 0.18;
+    lfo.connect(lfoD);
+    lfoD.connect(breath.gain);
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = sp.pan;
+
+    o.connect(g);
+    g.connect(breath);
+    breath.connect(panner);
+    panner.connect(droneBus);
+    o.start();
+    lfo.start();
+    return { osc: o, spec: sp };
+  });
+
+  // --- 2b. Non-Locking Upper-Interval Stereo Drift ("Evolving Ear Candy") ---
+  // Incommensurate periods (golden/prime-like ratios) on pan, swell, and subtle pitch wander
+  // so upper just-intonation partials drift gently across the stereo field without ever repeating.
+  const driftSpecs = [
+    { ratio: 3.0,  gain: 0.19, panHz: 0.0517, swellHz: 0.0311, pitchHz: 0.0233, pitchDepth: 0.45, phase: 0.0 }, // 5th (192 Hz @ 64)
+    { ratio: 4.5,  gain: 0.15, panHz: 0.0361, swellHz: 0.0247, pitchHz: 0.0179, pitchDepth: 0.65, phase: 1.7 }, // maj 9th (288 Hz)
+    { ratio: 5.0,  gain: 0.12, panHz: 0.0273, swellHz: 0.0193, pitchHz: 0.0141, pitchDepth: 0.55, phase: 3.1 }, // just maj 3rd (320 Hz)
+    { ratio: 6.0,  gain: 0.10, panHz: 0.0439, swellHz: 0.0283, pitchHz: 0.0211, pitchDepth: 0.75, phase: 4.4 }, // high 5th (384 Hz)
+    { ratio: 7.0,  gain: 0.07, panHz: 0.0219, swellHz: 0.0157, pitchHz: 0.0113, pitchDepth: 0.90, phase: 2.3 }, // harmonic 7th (448 Hz)
+    { ratio: 9.0,  gain: 0.05, panHz: 0.0317, swellHz: 0.0173, pitchHz: 0.0131, pitchDepth: 1.05, phase: 5.2 }, // high 9th (576 Hz)
+  ];
+
+  const driftBus = ctx.createGain();
+  const driftLPF = ctx.createBiquadFilter();
+  driftLPF.type = "lowpass";
+  driftLPF.Q.value = 0.7;
+  driftBus.connect(driftLPF);
+  driftLPF.connect(master);
+
+  // Subtle stereo cross-feedback delay (~0.41s / 0.59s) smears upper partials into airy halo
+  const dlyL = ctx.createDelay(1.0);
+  const dlyR = ctx.createDelay(1.0);
+  dlyL.delayTime.value = 0.41;
+  dlyR.delayTime.value = 0.59;
+  const fbL = ctx.createGain();
+  const fbR = ctx.createGain();
+  fbL.gain.value = 0.28;
+  fbR.gain.value = 0.28;
+  const dlyLPF = ctx.createBiquadFilter();
+  dlyLPF.type = "lowpass";
+  dlyLPF.frequency.value = 1100;
+  const dlyWet = ctx.createGain();
+  dlyWet.gain.value = 0.38;
+  const dlyMerge = ctx.createChannelMerger(2);
+
+  driftLPF.connect(dlyL);
+  driftLPF.connect(dlyR);
+  dlyL.connect(fbL); fbL.connect(dlyLPF); dlyLPF.connect(dlyR);
+  dlyR.connect(fbR); fbR.connect(dlyL);
+  dlyL.connect(dlyMerge, 0, 0);
+  dlyR.connect(dlyMerge, 0, 1);
+  dlyMerge.connect(dlyWet);
+  dlyWet.connect(master);
+
+  const driftVoices = driftSpecs.map(sp => {
+    const o = ctx.createOscillator();
+    o.type = "sine";
+    const g = ctx.createGain();
+    g.gain.value = sp.gain;
+
+    // Native audio-thread LFOs (runs smoothly even when tab is backgrounded behind VDMX/Resolume)
+    // Two summed incommensurate LFOs on pan + swell -> quasiperiodic, never locks or repeats
+    const swell = ctx.createGain();
+    swell.gain.value = 0.42;
+    const swLfo1 = ctx.createOscillator();
+    const swLfo2 = ctx.createOscillator();
+    swLfo1.type = "sine"; swLfo1.frequency.value = sp.swellHz;
+    swLfo2.type = "sine"; swLfo2.frequency.value = sp.swellHz * 1.61803;
+    const swD1 = ctx.createGain(); swD1.gain.value = 0.26;
+    const swD2 = ctx.createGain(); swD2.gain.value = 0.16;
+    swLfo1.connect(swD1); swD1.connect(swell.gain);
+    swLfo2.connect(swD2); swD2.connect(swell.gain);
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = 0.0;
+    const panLfo1 = ctx.createOscillator();
+    const panLfo2 = ctx.createOscillator();
+    panLfo1.type = "sine"; panLfo1.frequency.value = sp.panHz;
+    panLfo2.type = "sine"; panLfo2.frequency.value = sp.panHz * 1.41421;
+    const panD1 = ctx.createGain(); panD1.gain.value = 0.58;
+    const panD2 = ctx.createGain(); panD2.gain.value = 0.30;
+    panLfo1.connect(panD1); panD1.connect(panner.pan);
+    panLfo2.connect(panD2); panD2.connect(panner.pan);
+
+    const pitchLfo = ctx.createOscillator();
+    pitchLfo.type = "sine";
+    pitchLfo.frequency.value = sp.pitchHz;
+    const pitchD = ctx.createGain();
+    pitchD.gain.value = sp.pitchDepth;
+    pitchLfo.connect(pitchD);
+    pitchD.connect(o.frequency);
+
+    o.connect(g);
+    g.connect(swell);
+    swell.connect(panner);
+    panner.connect(driftBus);
+
+    // Stagger start offsets slightly via phase delay on LFO start times
+    const tStart = ctx.currentTime;
+    o.start(tStart);
+    swLfo1.start(tStart); swLfo2.start(tStart);
+    panLfo1.start(tStart); panLfo2.start(tStart);
+    pitchLfo.start(tStart);
+    return { osc: o, spec: sp };
+  });
+
+  // --- 2c. Long-Tail Diffuse Non-Metallic Cloud Reverb (ConvolverNode) ---
+  // Feeds ONLY the harmonic drone + drifting upper intervals (binaural core stays 100% dry/isolated!)
+  const reverbSend = ctx.createGain();
+  reverbSend.gain.value = 1.0;
+  const convolver = ctx.createConvolver();
+  convolver.buffer = makeDiffuseReverbIR(ctx, 8.0);
+  const reverbWet = ctx.createGain();
+  reverbWet.gain.value = 0.54;
+
+  // Send drone (post-LPF) and drifting upper partials into the diffuse cloud
+  const droneRevSend = ctx.createGain();
+  droneRevSend.gain.value = 0.48;
+  const driftRevSend = ctx.createGain();
+  driftRevSend.gain.value = 0.95;
+
+  droneLPF2.connect(droneRevSend);
+  droneRevSend.connect(reverbSend);
+  driftLPF.connect(driftRevSend);
+  driftRevSend.connect(reverbSend);
+  dlyWet.connect(reverbSend);
+
+  reverbSend.connect(convolver);
+  convolver.connect(reverbWet);
+  reverbWet.connect(master);
+
+  // --- 3. Optional Zero-Hiss Resonant Surf / Brown / Pink Bed (Notched at f0) ---
+  const bedSrc = ctx.createBufferSource();
+  bedSrc.buffer = bedBuffers.surf;
+  bedSrc.loop = true;
+
+  const bedHPF = ctx.createBiquadFilter();
+  bedHPF.type = "highpass";
+  bedHPF.frequency.value = 38;
+
+  // Gentle notch centered on f0 so noise never muddies binaural phase locking
+  const bedNotch = ctx.createBiquadFilter();
+  bedNotch.type = "notch";
+  bedNotch.Q.value = 2.0;
+
+  // Sculpting filter (resonant rolling surf bandpass vs warm lowpass)
+  const bedShape = ctx.createBiquadFilter();
+  bedShape.type = "lowpass";
+  bedShape.Q.value = 1.4;
+
+  const surfLFO = ctx.createOscillator();
+  surfLFO.type = "sine";
+  surfLFO.frequency.value = 0.085; // ~12s ocean swell
+  const surfMod = ctx.createGain();
+  surfMod.gain.value = 180;
+  surfLFO.connect(surfMod);
+  surfMod.connect(bedShape.frequency);
+
+  const bedGain = ctx.createGain();
+  bedSrc.connect(bedHPF);
+  bedHPF.connect(bedNotch);
+  bedNotch.connect(bedShape);
+  bedShape.connect(bedGain);
+  bedGain.connect(master);
+
+  oscL.start();
+  oscR.start();
+  osc2L.start();
+  osc2R.start();
+  droneFilterLFO.start();
+  surfLFO.start();
+  bedSrc.start();
+
+  nodes = {
+    master, oscL, oscR, osc2L, osc2R,
+    fundGainL, fundGainR, harmGainL, harmGainR,
+    droneBus, droneLPF, droneLPF2, droneVoices,
+    driftBus, driftLPF, driftVoices, reverbWet,
+    bedSrc, bedHPF, bedNotch, bedShape, surfMod, bedGain,
+  };
+  applyParams(0.06);
+}
+
+function switchBed(kind) {
+  state.bedType = kind;
+  if (!nodes || !ctx) return;
+  if (kind !== "off") {
+    const now = ctx.currentTime;
+    const next = ctx.createBufferSource();
+    next.buffer = bedBuffers[kind === "pink" ? "pink" : "brown"];
+    next.loop = true;
+    next.connect(nodes.bedHPF);
+    next.start(now);
+    try { nodes.bedSrc.stop(now + 0.03); } catch (_) {}
+    nodes.bedSrc = next;
+  }
+  applyParams(0.12);
+}
+
+function applyParams(tau = 0.08) {
+  if (!nodes || !ctx) return;
+  const now = ctx.currentTime;
+
+  const fL = Math.max(24, state.carrier - state.beat * 0.5);
+  const fR = state.carrier + state.beat * 0.5;
+  nodes.oscL.frequency.setTargetAtTime(fL, now, tau);
+  nodes.oscR.frequency.setTargetAtTime(fR, now, tau);
+
+  // 2x octave harmonic assist carries the exact same Δf
+  const f2L = Math.max(48, state.carrier * 2.0 - state.beat * 0.5);
+  const f2R = state.carrier * 2.0 + state.beat * 0.5;
+  nodes.osc2L.frequency.setTargetAtTime(f2L, now, tau);
+  nodes.osc2R.frequency.setTargetAtTime(f2R, now, tau);
+
+  const toneActive = state.beat > 0.05 ? 1.0 : 0.0;
+  nodes.fundGainL.gain.setTargetAtTime(state.tone * 0.32 * toneActive, now, tau);
+  nodes.fundGainR.gain.setTargetAtTime(state.tone * 0.32 * toneActive, now, tau);
+  nodes.harmGainL.gain.setTargetAtTime(state.harmBeat * 0.16 * toneActive, now, tau);
+  nodes.harmGainR.gain.setTargetAtTime(state.harmBeat * 0.16 * toneActive, now, tau);
+
+  // Retune just-intonation harmonic drone voices to f0
+  nodes.droneVoices.forEach(v => {
+    v.osc.frequency.setTargetAtTime(state.carrier * v.spec.ratio + v.spec.detuneHz, now, tau);
+  });
+  nodes.droneBus.gain.setTargetAtTime(state.drone * 0.34, now, tau);
+  nodes.droneLPF.frequency.setTargetAtTime(state.cutoff, now, tau);
+  nodes.droneLPF2.frequency.setTargetAtTime(Math.min(2600, state.cutoff * 1.45), now, tau);
+
+  // Upper interval drifting shimmer bus (retune base frequencies to f0)
+  nodes.driftVoices.forEach(v => {
+    v.osc.frequency.setTargetAtTime(state.carrier * v.spec.ratio, now, tau);
+  });
+  nodes.driftBus.gain.setTargetAtTime(state.drift * 0.24, now, tau);
+  nodes.driftLPF.frequency.setTargetAtTime(Math.max(520, state.cutoff * 2.2), now, tau);
+  nodes.reverbWet.gain.setTargetAtTime(state.reverb * 0.95, now, tau);
+
+  // Ambient masking bed (notched at f0)
+  nodes.bedNotch.frequency.setTargetAtTime(state.carrier, now, tau);
+  const bedGainTarget = state.bedType === "off" ? 0.0 : state.bed * (state.bedType === "surf" ? 0.42 : 0.48);
+  nodes.bedGain.gain.setTargetAtTime(bedGainTarget, now, tau);
+
+  if (state.bedType === "surf") {
+    nodes.bedShape.Q.setTargetAtTime(1.8, now, tau);
+    nodes.bedShape.frequency.setTargetAtTime(Math.max(220, state.cutoff * 0.9), now, tau);
+    nodes.surfMod.gain.setTargetAtTime(160, now, tau);
+  } else {
+    nodes.bedShape.Q.setTargetAtTime(0.65, now, tau);
+    nodes.bedShape.frequency.setTargetAtTime(Math.max(260, state.cutoff * 1.6), now, tau);
+    nodes.surfMod.gain.setTargetAtTime(35, now, tau);
+  }
+
+  if (state.running) {
+    nodes.master.gain.setTargetAtTime(Math.max(0.0001, state.master), now, tau);
+  }
+}
+
+function configureRamp() {
+  const val = el("rampSel").value;
+  if (val === "off") {
+    state.rampDur = 0;
+    el("rampStatus").textContent = "";
+    return;
+  }
+  const [targetStr, durStr] = val.split(":");
+  state.rampFromBeat = state.beat;
+  state.rampToBeat = Number(targetStr);
+  state.rampDur = Number(durStr);
+  state.rampStart = Date.now();
+}
+
+function setRunning(on, fadeSec = 1.6) {
+  initAudio();
+  if (ctx.state === "suspended") ctx.resume();
+  state.running = on;
+  const now = ctx.currentTime;
+  nodes.master.gain.cancelScheduledValues(now);
+  nodes.master.gain.setValueAtTime(Math.max(0.0001, nodes.master.gain.value), now);
+  if (on) {
+    nodes.master.gain.linearRampToValueAtTime(Math.max(0.0001, state.master), now + fadeSec);
+    const dur = Number(el("timerSel").value);
+    state.timerEnd = dur > 0 ? Date.now() + dur * 1000 : 0;
+    configureRamp();
+  } else {
+    nodes.master.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+    state.timerEnd = 0;
+    state.rampDur = 0;
+    el("timerLeft").textContent = "—";
+    el("rampStatus").textContent = "";
+  }
+  const btn = el("playBtn");
+  btn.textContent = on ? "Pause" : "Start";
+  btn.classList.toggle("running", on);
+}
+
+// Gentle L/R stereo check ping
+el("lrTest").addEventListener("click", () => {
+  initAudio();
+  if (ctx.state === "suspended") ctx.resume();
+  const now = ctx.currentTime;
+  [[0, 192, 0.0], [1, 256, 0.45]].forEach(([ch, freq, dt]) => {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    const m = ctx.createChannelMerger(2);
+    osc.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, now + dt);
+    g.gain.linearRampToValueAtTime(0.14 * state.master, now + dt + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.38);
+    osc.connect(g);
+    g.connect(m, 0, ch);
+    m.connect(ctx.destination);
+    osc.start(now + dt);
+    osc.stop(now + dt + 0.4);
+  });
+});
+
+el("playBtn").addEventListener("click", () => setRunning(!state.running));
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") {
+    e.preventDefault();
+    setRunning(!state.running);
+  }
+});
+
+// Presets
+document.querySelectorAll(".preset").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".preset").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const p = PRESETS[btn.dataset.preset];
+    Object.assign(state, p);
+    el("beatHz").value = p.beat;
+    el("carrierHz").value = p.carrier;
+    el("toneVol").value = p.tone;
+    el("harmBeatVol").value = p.harmBeat;
+    el("droneVol").value = p.drone;
+    el("cutoffHz").value = p.cutoff;
+    el("driftVol").value = p.drift;
+    el("reverbVol").value = p.reverb;
+    el("bedVol").value = p.bed;
+    document.querySelectorAll("#bedTypes .seg").forEach(s => s.classList.toggle("active", s.dataset.bed === p.bedType));
+    switchBed(p.bedType);
+    updateReadouts();
+    applyParams(0.18);
+  });
+});
+
+// Bed selector
+document.querySelectorAll("#bedTypes .seg").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#bedTypes .seg").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    switchBed(btn.dataset.bed);
+  });
+});
+
+// Sliders
+const sliderMap = [
+  ["beatHz", "beat"], ["carrierHz", "carrier"], ["toneVol", "tone"],
+  ["harmBeatVol", "harmBeat"], ["droneVol", "drone"], ["cutoffHz", "cutoff"],
+  ["driftVol", "drift"], ["reverbVol", "reverb"], ["bedVol", "bed"], ["masterVol", "master"],
+];
+sliderMap.forEach(([id, key]) => {
+  el(id).addEventListener("input", e => {
+    state[key] = Number(e.target.value);
+    if (key === "beat" && state.rampDur > 0) {
+      el("rampSel").value = "off";
+      state.rampDur = 0;
+      el("rampStatus").textContent = "";
+    }
+    updateReadouts();
+    applyParams(0.07);
+  });
+});
+
+el("rampSel").addEventListener("change", () => {
+  if (state.running) configureRamp();
+});
+el("timerSel").addEventListener("change", () => {
+  if (!state.running) return;
+  const dur = Number(el("timerSel").value);
+  state.timerEnd = dur > 0 ? Date.now() + dur * 1000 : 0;
+  if (!state.timerEnd) el("timerLeft").textContent = "—";
+});
+
+// Calm interference visualizer + ramp + timer
+const canvas = el("viz");
+const c2d = canvas.getContext("2d");
+let t0 = performance.now();
+
+function tick(now) {
+  const dt = (now - t0) * 0.001;
+  const w = canvas.width, h = canvas.height;
+  c2d.fillStyle = "#0a0d13";
+  c2d.fillRect(0, 0, w, h);
+
+  const amp = state.running ? (0.22 + (state.tone + state.drone * 0.4) * 0.7) : 0.08;
+  const beatVisual = Math.min(state.beat, 16) * 0.30;
+  c2d.lineWidth = 1.6;
+
+  [
+    ["rgba(92, 211, 220, 0.42)", 1.0, 0.0],
+    ["rgba(230, 169, 92, 0.36)", 1.0 + state.beat * 0.015, beatVisual * dt],
+  ].forEach(([stroke, freqScale, phase]) => {
+    c2d.strokeStyle = stroke;
+    c2d.beginPath();
+    for (let x = 0; x < w; x += 3) {
+      const u = x / w;
+      const env = Math.sin(u * Math.PI);
+      const y = h * 0.5 + Math.sin(u * 24 * freqScale + dt * 1.1 + phase) * (h * 0.32 * amp * env);
+      if (x === 0) c2d.moveTo(x, y); else c2d.lineTo(x, y);
+    }
+    c2d.stroke();
+  });
+
+  requestAnimationFrame(tick);
+}
+
+// Background-safe 1 Hz loop for gradual beat ramp & fade-out timer
+setInterval(() => {
+  if (!state.running) return;
+  if (state.rampDur > 0) {
+    const elapsed = (Date.now() - state.rampStart) * 0.001;
+    const u = Math.min(1.0, elapsed / state.rampDur);
+    const s = u * u * (3 - 2 * u);
+    state.beat = state.rampFromBeat + (state.rampToBeat - state.rampFromBeat) * s;
+    el("beatHz").value = state.beat.toFixed(1);
+    updateReadouts();
+    applyParams(0.4);
+    const remM = Math.max(0, Math.ceil((state.rampDur - elapsed) / 60));
+    el("rampStatus").textContent = u >= 1 ? "ramped" : `${remM}m left`;
+    if (u >= 1) state.rampDur = 0;
+  }
+  if (state.timerEnd > 0) {
+    const rem = Math.max(0, Math.ceil((state.timerEnd - Date.now()) / 1000));
+    const m = Math.floor(rem / 60);
+    const s = String(rem % 60).padStart(2, "0");
+    el("timerLeft").textContent = `${m}:${s}`;
+    if (rem <= 0) setRunning(false, 8.0);
+  }
+}, 1000);
+
+updateReadouts();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
